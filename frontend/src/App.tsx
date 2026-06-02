@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Plane, Train, Bus, Hotel, Search, AlertTriangle, RefreshCw, MapPin, DollarSign, Clock, Star, Map as MapIcon, Briefcase, ExternalLink, X, Cloud, CloudRain, Sun, TrendingUp, TrendingDown, Brain } from 'lucide-react';
-import { planTrip, updatePlan, getTrending, getOffers, searchTransport, searchHotels, getMyTrips, predictPrice, getLstmModelInfo } from './api';
+import { planTrip, updatePlan, getTrending, getOffers, searchTransport, searchHotels, getMyTrips, predictPrice, parseQuery, getLstmModelInfo, forecastPrice } from './api';
 import MapWidget from './components/MapWidget';
 import './index.css';
 
 function App() {
   const [loading, setLoading] = useState(false);
+  const [nlQuery, setNlQuery] = useState('');
+  const [parsing, setParsing] = useState(false);
   const [plan, setPlan] = useState<any | null>(null);
   const [trending, setTrending] = useState<any[]>([]);
   const [offers, setOffers] = useState<any[]>([]);
@@ -25,6 +27,7 @@ function App() {
   // LSTM price prediction state
   const [lstmPredictions, setLstmPredictions] = useState<Record<number, any>>({});
   const [planLstmPrediction, setPlanLstmPrediction] = useState<any | null>(null);
+  const [forecast, setForecast] = useState<any | null>(null);
   const [lstmModelInfo, setLstmModelInfo] = useState<any | null>(null);
   const [lstmLoading, setLstmLoading] = useState<Record<number, boolean>>({});
 
@@ -81,6 +84,24 @@ function App() {
       setLoading(false);
   };
 
+  const handleParseQuery = async () => {
+    if (!nlQuery.trim()) return;
+    setParsing(true);
+    try {
+      const p = await parseQuery(nlQuery);
+      setFormData(prev => ({
+        ...prev,
+        origin: p.origin || prev.origin,
+        destination: p.destination || prev.destination,
+        start_date: p.start_date || prev.start_date,
+        end_date: p.end_date || prev.end_date,
+        budget: p.budget ?? prev.budget,
+        category: p.category || prev.category,
+      }));
+    } catch (e) { console.error(e); }
+    setParsing(false);
+  };
+
   const handlePlanTrip = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -99,6 +120,8 @@ function App() {
       // Fetch LSTM prediction for the selected transport
       const pred = await predictPrice(formData.origin, formData.destination, result.transport.cost, result.transport.type);
       setPlanLstmPrediction(pred);
+      const fc = await forecastPrice(formData.origin, formData.destination, result.transport.cost, result.transport.type);
+      setForecast(fc);
       // Fetch model info once
       if (!lstmModelInfo) getLstmModelInfo().then(setLstmModelInfo).catch(console.error);
     } catch (error) { console.error(error); }
@@ -245,6 +268,19 @@ function App() {
 
               {activeTab === 'agent' && (
               <form onSubmit={handlePlanTrip} className="search-form grid gap-4">
+              <div className="form-group" style={{gridColumn:'1 / -1'}}>
+                    <label>✨ Describe your trip (AI fills the form)</label>
+                    <div style={{display:'flex', gap:'8px', alignItems:'stretch'}}>
+                      <input type="text" value={nlQuery} onChange={(e) => setNlQuery(e.target.value)}
+                        placeholder='e.g. "luxury trip from Delhi to Goa under 40k for 5 days"'
+                        style={{flex:'1 1 auto', width:'100%', minWidth:0}} />
+                      <button type="button" onClick={handleParseQuery} disabled={parsing}
+                        className="large-btn"
+                        style={{flex:'0 0 auto', width:'auto', padding:'10px 24px', whiteSpace:'nowrap'}}>
+                        {parsing ? 'Parsing…' : 'Parse'}
+                      </button>
+                    </div>
+                  </div>
                   <div className="form-group">
                     <label>From</label>
                     <input type="text" value={formData.origin} onChange={(e) => setFormData({...formData, origin: e.target.value})} placeholder="e.g. DEL" />
@@ -260,6 +296,10 @@ function App() {
                   <div className="form-group">
                     <label>End Date</label>
                     <input type="date" value={formData.end_date} onChange={(e) => setFormData({...formData, end_date: e.target.value})} />
+                  </div>
+                  <div className="form-group">
+                    <label>Budget (₹)</label>
+                    <input type="number" value={formData.budget} onChange={(e) => setFormData({...formData, budget: Number(e.target.value)})} placeholder="e.g. 30000" />
                   </div>
                   <div className="form-group">
                     <label>Travel Style</label>
@@ -501,7 +541,7 @@ function App() {
                     </div>
                 </div>
 
-                <div className="column">
+               <div className="column">
                     <div className="card mb-4 details-card border-l-4 border-l-accent cursor-pointer hover:border-gray-500" onClick={() => setSelectedItem(plan.transport)}>
                         <h4><Plane className="inline mr-2 text-accent" size={20}/>Transport Resolved (Amadeus / Kaggle)</h4>
                         <div className="flex justify-between mt-2">
@@ -529,6 +569,35 @@ function App() {
                                 </div>
                             </div>
                         )}
+                        {forecast && (() => {
+                            const pts = forecast.forecast as {day:number; price:number}[];
+                            const W = 320, H = 160, pad = 30;
+                            const prices = pts.map(p => p.price);
+                            const min = Math.min(...prices), max = Math.max(...prices);
+                            const span = (max - min) || 1;
+                            const x = (i:number) => pad + (i * (W - pad*2)) / (pts.length - 1);
+                            const y = (v:number) => H - pad - ((v - min) / span) * (H - pad*2);
+                            const line = pts.map((p,i) => `${x(i)},${y(p.price)}`).join(' ');
+                            const bestIdx = forecast.best_day - 1;
+                            return (
+                                <div className="mt-4 pt-4 border-t border-gray-800">
+                                    <h4 className="flex items-center gap-2 mb-1"><Brain className="text-primary" size={18}/> 7-Day Price Forecast (LSTM)</h4>
+                                    <p className="text-xs text-muted mb-3">{forecast.recommendation} · {forecast.model}</p>
+                                    <svg viewBox={`0 0 ${W} ${H}`} style={{width:'100%', height:'auto'}}>
+                                        <polyline fill="none" stroke="#7c3aed" strokeWidth="2" points={line} />
+                                        {pts.map((p,i) => (
+                                            <g key={i}>
+                                                <circle cx={x(i)} cy={y(p.price)} r={i===bestIdx ? 5 : 3}
+                                                    fill={i===bestIdx ? '#22c55e' : '#7c3aed'}
+                                                    stroke={i===bestIdx ? '#fff' : 'none'} strokeWidth="1.5" />
+                                                <text x={x(i)} y={H - pad + 16} fill="#9ca3af" fontSize="9" textAnchor="middle">D{p.day}</text>
+                                            </g>
+                                        ))}
+                                        <text x={x(bestIdx)} y={y(forecast.best_price) - 10} fill="#22c55e" fontSize="10" fontWeight="bold" textAnchor="middle">₹{forecast.best_price}</text>
+                                    </svg>
+                                </div>
+                            );
+                        })()}
                     </div>
 
                     <div className="card mb-6 details-card border-l-4 border-l-primary cursor-pointer hover:border-gray-500" onClick={() => setSelectedItem(plan.accommodation)}>

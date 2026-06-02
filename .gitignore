@@ -2,12 +2,19 @@
 backend/venv/
 __pycache__/
 *.pyc
-*.pyo
-.env
 
-# Node
+# Trained models & data (regenerated on first run)
+backend/data/*.keras
+backend/data/Clean_Dataset.csv
+
+# Node / frontend
 frontend/node_modules/
 frontend/dist/
+node_modules/
 
-# OS
+# Vite cache
+**/.vite/
+
+# Misc
+.env
 .DS_Store

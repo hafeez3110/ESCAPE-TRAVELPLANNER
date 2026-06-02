@@ -2,12 +2,13 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from typing import Dict, List, Any
 import datetime
-
+from agents.nlp_parser import parse_query
 from models import UserInput, TravelPlan, DestinationSummary, PackageOffer
 from agents.orchestrator import orchestrator
 from agents.execution_agent import execution_agent
 from agents.simulator import simulator
 from agents.lstm_price_predictor import lstm_predictor
+from agents.lstm_forecaster import lstm_forecaster
 
 app = FastAPI(title="Agentic Travel Planning API (Free Tier Integrations)")
 
@@ -73,6 +74,10 @@ async def predict_price(origin: str, destination: str, price: float, transport_t
     route_key = f"{origin.upper()}-{destination.upper()}-{transport_type}"
     return lstm_predictor.predict(price, route_key)
 
+@app.get("/parse-query")
+async def parse_query_endpoint(q: str):
+    return parse_query(q)
+
 @app.get("/lstm-model-info")
 async def lstm_model_info():
     return {
@@ -83,6 +88,10 @@ async def lstm_model_info():
         "sequence_length": 10,
         "framework": "TensorFlow / Keras"
     }
+@app.get("/forecast-price")
+async def forecast_price(origin: str, destination: str, price: float, transport_type: str = "Flight"):
+    route_key = f"{origin.upper()}-{destination.upper()}-{transport_type}"
+    return lstm_forecaster.forecast(price, route_key)
 
 if __name__ == "__main__":
     import uvicorn

@@ -27,8 +27,8 @@ class LSTMPricePredictor:
 
     def __init__(self):
         self.model = None
-        self.scaler_min = 500.0
-        self.scaler_max = 15000.0
+        self.scaler_min = 1105.0
+        self.scaler_max = 24337.0
         self._init_model()
 
     # ── Data generation ────────────────────────────────────────────────────────
